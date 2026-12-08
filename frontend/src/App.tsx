@@ -1,7 +1,9 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, planTrip } from "./api";
 import { PlanForm, type FormState } from "./components/PlanForm";
-import { fmtDuration, fmtMiles, nextHalfHour, toLocalInput } from "./lib/format";
+import { CheckpointTable, IntervalPicker, Recommendation, RouteCards } from "./components/Results";
+import { fmtLb, nextHalfHour, shortLabel, toLocalInput } from "./lib/format";
+import { LEVELS } from "./lib/risk";
 import type { PlanResponse } from "./types";
 
 const DEFAULT_FORM: FormState = {
@@ -15,39 +17,60 @@ const DEFAULT_FORM: FormState = {
 export default function App() {
   const [form, setForm] = useState<FormState>(DEFAULT_FORM);
   const [plan, setPlan] = useState<PlanResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [interval, setIntervalMi] = useState(25);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ routeId: string; index: number } | null>(null);
+
   const ctrl = useRef<AbortController | null>(null);
+
+  const analysis = plan ? plan.analyses[String(interval)] : null;
+  const recommendedId = analysis?.recommendation.route_id ?? null;
 
   const submit = useCallback(async () => {
     if (!form.origin || !form.destination) return;
     ctrl.current?.abort();
     const c = new AbortController();
     ctrl.current = c;
-    setLoading(true);
-    setError(null);
+    setPlanLoading(true);
+    setPlanError(null);
     try {
-      setPlan(
-        await planTrip(
-          {
-            origin: form.origin,
-            destination: form.destination,
-            departure: new Date(form.departure).toISOString(),
-            load_lb: Number(form.loadLb),
-            hos: form.hos,
-          },
-          c.signal,
-        ),
+      const p = await planTrip(
+        {
+          origin: form.origin,
+          destination: form.destination,
+          departure: new Date(form.departure).toISOString(),
+          load_lb: Number(form.loadLb),
+          hos: form.hos,
+        },
+        c.signal,
       );
+      setPlan(p);
+      setSelectedId(p.analyses[String(interval)].recommendation.route_id);
+      setFocus(null);
     } catch (e) {
       if ((e as Error).name === "AbortError") return;
-      setError(e instanceof ApiError ? e.message : "Something went wrong while planning the trip.");
+      setPlanError(e instanceof ApiError ? e.message : "Something went wrong while planning the trip.");
     } finally {
-      if (!c.signal.aborted) setLoading(false);
+      if (!c.signal.aborted) setPlanLoading(false);
     }
-  }, [form]);
+  }, [form, interval]);
 
-  const rec = plan?.analyses["25"].recommendation;
+  // Keep the selection valid if the recommendation changes with the interval.
+  useEffect(() => {
+    if (plan && selectedId && !plan.routes.some((r) => r.id === selectedId)) setSelectedId(recommendedId);
+  }, [plan, selectedId, recommendedId]);
+
+  const selectRoute = useCallback((id: string) => {
+    setSelectedId(id);
+    setFocus(null);
+  }, []);
+
+  const tripTitle = useMemo(
+    () => (plan && form.origin && form.destination ? `${shortLabel(form.origin.label)} → ${shortLabel(form.destination.label)}` : null),
+    [plan, form.origin, form.destination],
+  );
 
   return (
     <div className="app">
@@ -62,29 +85,72 @@ export default function App() {
           </div>
         </header>
 
-        <PlanForm form={form} setForm={setForm} onSubmit={submit} loading={loading} />
+        <PlanForm form={form} setForm={setForm} onSubmit={submit} loading={planLoading} />
 
-        {error && (
+        {planError && (
           <div className="alert" role="alert">
-            {error}
+            {planError}
           </div>
         )}
 
-        {plan && rec && (
+        {plan && analysis && (
           <div className="results">
-            <p>{rec.headline}</p>
-            <ul>
-              {plan.routes.map((r) => (
-                <li key={r.id}>
-                  Route {r.id}: {fmtMiles(r.distance_mi)} · {fmtDuration(r.duration_s)}
-                </li>
-              ))}
-            </ul>
+            <div className="results-head">
+              <h2>{tripTitle}</h2>
+              <span className="muted">
+                {fmtLb(plan.load_lb)} · {plan.routes.length} routes · {plan.provider === "osrm" ? "OSRM + truck speed cap" : "ORS truck profile"}
+              </span>
+            </div>
+            <IntervalPicker value={interval} options={plan.intervals} onChange={setIntervalMi} />
+            <Recommendation analysis={analysis} plan={plan} />
+            <RouteCards plan={plan} analysis={analysis} selectedId={selectedId} onSelect={selectRoute} />
+            {selectedId && (
+              <>
+                <h3 className="section-title">
+                  Route {selectedId} checkpoints <span className="muted">every {interval} mi · ETA-matched forecast</span>
+                </h3>
+                <CheckpointTable
+                  analysis={analysis}
+                  routeId={selectedId}
+                  focusIndex={focus?.routeId === selectedId ? focus.index : null}
+                  onFocus={(index) => setFocus({ routeId: selectedId, index })}
+                />
+              </>
+            )}
           </div>
         )}
+
+        {!plan && !planLoading && (
+          <section className="intro">
+            <h2>How it works</h2>
+            <ol>
+              <li>Three route options are generated for the trip.</li>
+              <li>Weather is sampled every 10, 25 or 50 miles at the truck's <em>estimated arrival time</em> at each point.</li>
+              <li>Each checkpoint is rated with the wind / rain / snow thresholds and load rules.</li>
+              <li>The recommendation minimises Severe miles, then High miles, then average risk, then travel time.</li>
+            </ol>
+            <div className="intro-legend">
+              {LEVELS.slice(0, 5).map((l) => (
+                <span key={l.key}>
+                  <i style={{ background: l.color }} />
+                  {l.label}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+        <footer className="foot muted">
+          Routing © OpenStreetMap contributors via OSRM/ORS · Weather: Open-Meteo · Geocoding: Photon
+        </footer>
       </aside>
+
       <main className="map-area">
         <div className="map" />
+        {planLoading && (
+          <div className="map-loading">
+            <span className="spinner" /> Fetching routes and checkpoint forecasts…
+          </div>
+        )}
       </main>
     </div>
   );
