@@ -62,8 +62,10 @@ def test_hos_breaks_shift_etas(client):
     without = plan(client, hos=False).json()
     a, b = with_hos["routes"][0], without["routes"][0]
     assert a["drive_s"] == b["drive_s"]
-    assert a["duration_s"] == pytest.approx(b["duration_s"] + 10.5 * 3600 + 0.5 * 3600, abs=2)
-    assert [s["kind"] for s in a["stops"]] == ["break", "rest", "break"]
+    assert 11 * 3600 < a["drive_s"] < 19 * 3600  # ~14 h of driving: one 30-min break + one 10-h rest
+    assert [s["kind"] for s in a["stops"]] == ["break", "rest"]
+    assert b["stops"] == []
+    assert a["duration_s"] == pytest.approx(b["duration_s"] + 10.5 * 3600, abs=2)
 
 
 def test_storm_produces_risk_and_load_changes_outcome(client):
