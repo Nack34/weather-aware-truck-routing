@@ -1,0 +1,12 @@
+node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.env
+backend/staticfiles/*
+!backend/staticfiles/.gitkeep
+.DS_Store
+*.log
