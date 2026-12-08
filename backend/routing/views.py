@@ -4,8 +4,9 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .serializers import PlanRequestSerializer
+from .serializers import HeatmapRequestSerializer, PlanRequestSerializer
 from .services.geocoding import search_places
+from .services.heatmap import build_heatmap
 from .services.http import ProviderError
 from .services.planner import plan_trip
 
@@ -46,6 +47,20 @@ def plan(request):
             data["load_lb"],
             hos=data["hos"],
         )
+    except ProviderError as exc:
+        return _provider_error(exc)
+    return Response(result)
+
+
+@api_view(["POST"])
+def heatmap(request):
+    ser = HeatmapRequestSerializer(data=request.data)
+    if not ser.is_valid():
+        return Response({"error": "Invalid request", "details": ser.errors}, status=status.HTTP_400_BAD_REQUEST)
+    data = ser.validated_data
+    corridors = [[(p[0], p[1]) for p in line] for line in data["corridor"]]
+    try:
+        result = build_heatmap(corridors, data["departure"], data["load_lb"], data["hours"])
     except ProviderError as exc:
         return _provider_error(exc)
     return Response(result)

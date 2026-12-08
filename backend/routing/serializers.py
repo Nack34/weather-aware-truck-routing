@@ -22,3 +22,14 @@ class PlanRequestSerializer(serializers.Serializer):
             raise serializers.ValidationError("Origin and destination must be different places.")
         return attrs
 
+
+class HeatmapRequestSerializer(serializers.Serializer):
+    corridor = serializers.ListField(
+        child=serializers.ListField(child=serializers.ListField(child=serializers.FloatField(), min_length=2, max_length=2),
+                                    min_length=2, max_length=2000),
+        min_length=1,
+        max_length=3,
+    )
+    departure = serializers.DateTimeField()
+    load_lb = serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB)
+    hours = serializers.IntegerField(min_value=1, max_value=48, default=48)
