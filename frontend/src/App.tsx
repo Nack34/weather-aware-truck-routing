@@ -26,8 +26,12 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ routeId: string; index: number } | null>(null);
 
-  const [heatmap, setHeatmap] = useState<HeatmapResponse | null>(null);
+  // One 48 h heatmap window per offset (0, 48, 96 … h after departure), cached once loaded.
+  const [heatWindows, setHeatWindows] = useState<Record<number, HeatmapResponse>>({});
+  const [windowOffset, setWindowOffset] = useState(0);
   const [heatLoading, setHeatLoading] = useState(false);
+  const [planProgress, setPlanProgress] = useState<string | null>(null);
+  const [heatProgress, setHeatProgress] = useState<string | null>(null);
   const [heatError, setHeatError] = useState<string | null>(null);
   const [heatOn, setHeatOn] = useState(true);
   const [heatField, setHeatField] = useState<HeatField>("risk");
@@ -39,6 +43,44 @@ export default function App() {
   const ctrl = useRef<AbortController | null>(null);
 
   const analysis = plan ? plan.analyses[String(interval)] : null;
+  const heatmap = heatWindows[windowOffset] ?? null;
+  // The slider spans 48 h (as the brief asks); longer trips get one window per 48 h.
+  const windowOffsets = useMemo(() => {
+    if (!plan) return [0];
+    const tripH = Math.max(...plan.routes.map((r) => r.duration_s)) / 3600;
+    return Array.from({ length: Math.max(1, Math.ceil(tripH / 48)) }, (_, i) => i * 48);
+  }, [plan]);
+
+  const loadWindow = useCallback(async (p: PlanResponse, offset: number, signal: AbortSignal) => {
+    setHeatLoading(true);
+    setHeatError(null);
+    setHeatProgress(null);
+    try {
+      const hm = await fetchHeatmap(
+        { corridor: p.corridor, departure: p.departure, load_lb: p.load_lb, offset_hours: offset },
+        signal,
+        setHeatProgress,
+      );
+      setHeatWindows((w) => ({ ...w, [offset]: hm }));
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setHeatError((e as Error).message);
+    } finally {
+      if (!signal.aborted) {
+        setHeatLoading(false);
+        setHeatProgress(null);
+      }
+    }
+  }, []);
+
+  const selectWindow = useCallback(
+    (offset: number) => {
+      setPlaying(false);
+      setHour(0);
+      setWindowOffset(offset);
+      if (plan && !heatWindows[offset] && ctrl.current) void loadWindow(plan, offset, ctrl.current.signal);
+    },
+    [plan, heatWindows, loadWindow],
+  );
   const recommendedId = analysis?.recommendation.route_id ?? null;
 
   const submit = useCallback(async () => {
@@ -49,8 +91,10 @@ export default function App() {
     setPlanLoading(true);
     setPlanError(null);
     setPlaying(false);
-    setHeatmap(null);
+    setHeatWindows({});
+    setWindowOffset(0);
     setHeatError(null);
+    setPlanProgress(null);
     try {
       const p = await planTrip(
         {
@@ -61,27 +105,25 @@ export default function App() {
           hos: form.hos,
         },
         c.signal,
+        setPlanProgress,
       );
       setPlan(p);
       setSelectedId(p.analyses[String(interval)].recommendation.route_id);
       setFocus(null);
       setHour(0);
+      setPlanLoading(false);
       // The heatmap is fetched second so routes and the recommendation show immediately.
-      setHeatLoading(true);
-      try {
-        setHeatmap(await fetchHeatmap({ corridor: p.corridor, departure: p.departure, load_lb: p.load_lb }, c.signal));
-      } catch (e) {
-        if ((e as Error).name !== "AbortError") setHeatError((e as Error).message);
-      } finally {
-        if (!c.signal.aborted) setHeatLoading(false);
-      }
+      await loadWindow(p, 0, c.signal);
     } catch (e) {
       if ((e as Error).name === "AbortError") return;
       setPlanError(e instanceof ApiError ? e.message : "Something went wrong while planning the trip.");
     } finally {
-      if (!c.signal.aborted) setPlanLoading(false);
+      if (!c.signal.aborted) {
+        setPlanLoading(false);
+        setPlanProgress(null);
+      }
     }
-  }, [form, interval]);
+  }, [form, interval, loadWindow]);
 
   // Keep the selection valid if the recommendation changes with the interval.
   useEffect(() => {
@@ -194,6 +236,10 @@ export default function App() {
           <HeatControls
             heatmap={heatmap}
             loading={heatLoading}
+            progress={heatProgress}
+            windows={windowOffsets}
+            windowOffset={windowOffset}
+            onWindow={selectWindow}
             error={heatError}
             on={heatOn}
             setOn={setHeatOn}
@@ -210,7 +256,7 @@ export default function App() {
         )}
         {planLoading && (
           <div className="map-loading">
-            <span className="spinner" /> Fetching routes and checkpoint forecasts…
+            <span className="spinner" /> {planProgress ?? "Fetching routes and checkpoint forecasts…"}
           </div>
         )}
       </main>

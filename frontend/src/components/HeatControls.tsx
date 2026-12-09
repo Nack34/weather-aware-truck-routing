@@ -7,7 +7,11 @@ import type { HeatField, HeatmapResponse } from "../types";
 interface Props {
   heatmap: HeatmapResponse | null;
   loading: boolean;
+  progress: string | null;
   error: string | null;
+  windows: number[]; // window start offsets in hours after departure
+  windowOffset: number;
+  onWindow: (offset: number) => void;
   on: boolean;
   setOn: (v: boolean) => void;
   field: HeatField;
@@ -79,7 +83,23 @@ export function HeatControls(p: Props) {
           ))}
         </div>
       </div>
-      {p.loading && <div className="heat-status"><span className="spinner small" /> Loading 48-hour corridor forecast…</div>}
+      {p.windows.length > 1 && (
+        <div className="heat-row">
+          <span className="heat-note">Trip is longer than 48 h — forecast window:</span>
+          <div className="segmented small" role="radiogroup" aria-label="48-hour forecast window">
+            {p.windows.map((o) => (
+              <button key={o} role="radio" aria-checked={o === p.windowOffset} className={o === p.windowOffset ? "on" : ""} onClick={() => p.onWindow(o)}>
+                {o}–{o + 48} h
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {p.loading && (
+        <div className="heat-status">
+          <span className="spinner small" /> {p.progress ?? `Loading forecast for hours ${p.windowOffset}–${p.windowOffset + 48}…`}
+        </div>
+      )}
       {p.error && <div className="heat-status error">{p.error}</div>}
       {heatmap && (
         <>
@@ -93,13 +113,13 @@ export function HeatControls(p: Props) {
               max={heatmap.hours}
               step={0.25}
               value={hour}
-              aria-label="Forecast hour after departure"
+              aria-label="Forecast hour within the 48-hour window"
               onChange={(e) => {
                 setPlaying(false);
                 setHour(Number(e.target.value));
               }}
             />
-            <span className="hour-tag">+{Math.floor(hour)}h</span>
+            <span className="hour-tag">+{p.windowOffset + Math.floor(hour)}h</span>
           </div>
           <div className="heat-time">
             <b>{time && fmtFull(time)}</b>

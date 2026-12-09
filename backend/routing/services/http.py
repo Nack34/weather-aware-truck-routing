@@ -18,12 +18,22 @@ _local = threading.local()
 class ProviderError(Exception):
     """A third-party API failed or returned something unusable."""
 
-    def __init__(self, provider: str, message: str, status: int = 502, rate_limited: bool = False):
+    def __init__(
+        self,
+        provider: str,
+        message: str,
+        status: int = 502,
+        rate_limited: bool = False,
+        http_status: int | None = None,
+        body: dict | None = None,
+    ):
         super().__init__(f"{provider}: {message}")
         self.provider = provider
         self.message = message
-        self.status = status
+        self.status = status  # status our API answers with
         self.rate_limited = rate_limited
+        self.http_status = http_status  # status the provider answered with
+        self.body = body or {}  # provider's JSON error body, when it sent one
 
 
 def cfg(key: str):
@@ -75,7 +85,17 @@ def _request(provider: str, method: str, url: str, **kwargs):
         log.warning("%s HTTP %s: %s", provider, resp.status_code, detail)
         if resp.status_code == 429:
             raise ProviderError(provider, "rate limit reached, please try again later", status=503, rate_limited=True)
-        raise ProviderError(provider, f"HTTP {resp.status_code}: {detail}", status=502)
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        raise ProviderError(
+            provider,
+            f"HTTP {resp.status_code}: {detail}",
+            status=502,
+            http_status=resp.status_code,
+            body=body if isinstance(body, dict) else None,
+        )
     try:
         return resp.json()
     except ValueError as exc:

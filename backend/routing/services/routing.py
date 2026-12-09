@@ -30,6 +30,12 @@ from .http import ProviderError, cfg, get_json, post_json
 
 log = logging.getLogger(__name__)
 
+NO_ROUTE_MESSAGE = (
+    "No drivable route between these places. They may be separated by water, or too far from a road; "
+    "pick points that are connected by road."
+)
+OSRM_NO_ROUTE_CODES = {"NoRoute", "NoSegment"}
+
 MAX_ROUTES = 3
 MAX_SLOWDOWN = 1.6  # discard alternatives >60% slower than the fastest route
 MAX_OVERLAP = 0.75  # discard alternatives sharing >75% of their length with another
@@ -89,6 +95,9 @@ def _osrm_get(path: str, params: dict) -> dict:
         try:
             data = get_json("OSRM", f"{host.rstrip('/')}/route/v1/driving/{path}", params=params)
         except ProviderError as exc:
+            if exc.body.get("code") in OSRM_NO_ROUTE_CODES:
+                # A valid answer: asking another server would only repeat it.
+                raise ProviderError("OSRM", NO_ROUTE_MESSAGE, status=422) from exc
             last = exc
             continue
         if host not in _osrm_preferred[:1]:
@@ -109,7 +118,7 @@ def _osrm(points: list[geo.LatLon], alternatives: int) -> list[Route]:
         params["alternatives"] = str(alternatives)
     data = _osrm_get(path, params)
     if data.get("code") != "Ok" or not data.get("routes"):
-        raise ProviderError("OSRM", data.get("message") or data.get("code") or "no route found", status=422)
+        raise ProviderError("OSRM", NO_ROUTE_MESSAGE, status=422)
     routes = []
     via = points[1] if len(points) == 3 else None
     for r in data["routes"]:
@@ -139,7 +148,9 @@ def _ors(points: list[geo.LatLon], alternatives: int, load_lb: float) -> list[Ro
     headers = {"Authorization": cfg("ORS_API_KEY"), "Content-Type": "application/json"}
     try:
         data = post_json("OpenRouteService", url, json=body, headers=headers)
-    except ProviderError:
+    except ProviderError as exc:
+        if exc.http_status == 404:
+            raise ProviderError("OpenRouteService", NO_ROUTE_MESSAGE, status=422) from exc
         if "alternative_routes" not in body:
             raise
         # ORS rejects alternatives on long trips; retry for the single best route.

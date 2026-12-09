@@ -122,6 +122,7 @@ export interface HeatmapResponse {
   bounds: [[number, number], [number, number]];
   cells: number[];
   hours: number;
+  offset_hours: number;
   start: string;
   corridor_width_mi: number;
   fields: Record<HeatField, (number | null)[]>;

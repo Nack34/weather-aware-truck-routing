@@ -54,11 +54,49 @@ const WEATHER_FIELDS = ["wind_speed_10m", "wind_gusts_10m", "rain", "showers", "
  * and cloud hosts share theirs between many apps; the user's own IP has its own
  * quota. The backend still does all of the risk analysis on this data.
  */
-async function fetchClientWeather(req: WeatherRequest, signal?: AbortSignal) {
+type Progress = (message: string | null) => void;
+
+const RETRY_DELAYS_S = [3, 6, 12, 20, 30]; // ~70 s in total: covers Open-Meteo's per-minute limit
+
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+}
+
+/** GET one Open-Meteo batch; on 429 (per-minute or concurrency limit) wait and retry. */
+async function fetchMeteoChunk(url: string, signal: AbortSignal | undefined, onWait: (s: number) => void) {
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(url, { signal });
+    } catch (err) {
+      if ((err as Error).name === "AbortError") throw err;
+      throw new ApiError("Couldn't reach the weather service (Open-Meteo). Check your connection and try again.");
+    }
+    if (res.ok) return res.json();
+    if (res.status === 429 && attempt < RETRY_DELAYS_S.length) {
+      onWait(RETRY_DELAYS_S[attempt]);
+      await sleep(RETRY_DELAYS_S[attempt] * 1000, signal);
+      continue;
+    }
+    throw new ApiError(`The weather service (Open-Meteo) answered ${res.status}. Please try again in a minute.`);
+  }
+}
+
+async function fetchClientWeather(req: WeatherRequest, signal?: AbortSignal, onProgress?: Progress) {
   const chunks: [number, number][][] = [];
   for (let i = 0; i < req.points.length; i += req.chunk) chunks.push(req.points.slice(i, i + req.chunk));
   const results: Record<string, unknown>[][] = new Array(chunks.length);
   let next = 0;
+  let done = 0;
+  const report = (extra = "") =>
+    onProgress?.(`Fetching forecasts for ${req.points.length} points… ${done}/${chunks.length}${extra}`);
+  report();
   const worker = async () => {
     while (next < chunks.length) {
       const idx = next++;
@@ -69,48 +107,47 @@ async function fetchClientWeather(req: WeatherRequest, signal?: AbortSignal) {
         longitude: pts.map((p) => p[1].toFixed(4)).join(","),
         hourly: req.hourly.join(","),
       });
-      let res: Response;
-      try {
-        res = await fetch(`${req.url}?${qs}`, { signal });
-      } catch (err) {
-        if ((err as Error).name === "AbortError") throw err;
-        throw new ApiError("Couldn't reach the weather service (Open-Meteo). Check your connection and try again.");
-      }
-      if (!res.ok) throw new ApiError(`The weather service (Open-Meteo) answered ${res.status}. Please try again in a minute.`);
-      const data = await res.json();
+      const data = await fetchMeteoChunk(`${req.url}?${qs}`, signal, (s) =>
+        report(` — weather service busy, retrying in ${s}s`),
+      );
       const entries = (Array.isArray(data) ? data : [data]) as { hourly: Record<string, unknown[]> }[];
       results[idx] = entries.map((e, k) => {
         const item: Record<string, unknown> = { lat: pts[k][0], lon: pts[k][1] };
         for (const f of WEATHER_FIELDS) item[f] = e.hourly[f];
         return item;
       });
+      done++;
+      report();
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, chunks.length) }, worker));
+  // Three at a time: Open-Meteo also limits concurrent requests per IP.
+  await Promise.all(Array.from({ length: Math.min(3, chunks.length) }, worker));
+  onProgress?.("Analysing weather risk…");
   return { start: req.params.start_hour, series: results.flat() };
 }
 
 /** POST that transparently completes a 202 "weather required" round trip. */
-async function postWithWeather<T>(path: string, body: object, signal?: AbortSignal): Promise<T> {
+async function postWithWeather<T>(path: string, body: object, signal?: AbortSignal, onProgress?: Progress): Promise<T> {
   const first = await request<T | { weather_request: WeatherRequest }>(path, {
     method: "POST",
     body: JSON.stringify(body),
     signal,
   });
   if (first && typeof first === "object" && "weather_request" in first) {
-    const weather = await fetchClientWeather(first.weather_request, signal);
+    const weather = await fetchClientWeather(first.weather_request, signal, onProgress);
     return request<T>(path, { method: "POST", body: JSON.stringify({ ...body, weather }), signal });
   }
   return first as T;
 }
 
-export function planTrip(body: PlanRequest, signal?: AbortSignal) {
-  return postWithWeather<PlanResponse>("plan", body, signal);
+export function planTrip(body: PlanRequest, signal?: AbortSignal, onProgress?: Progress) {
+  return postWithWeather<PlanResponse>("plan", body, signal, onProgress);
 }
 
 export function fetchHeatmap(
-  body: { corridor: [number, number][][]; departure: string; load_lb: number; hours?: number },
+  body: { corridor: [number, number][][]; departure: string; load_lb: number; hours?: number; offset_hours?: number },
   signal?: AbortSignal,
+  onProgress?: Progress,
 ) {
-  return postWithWeather<HeatmapResponse>("heatmap", body, signal);
+  return postWithWeather<HeatmapResponse>("heatmap", body, signal, onProgress);
 }

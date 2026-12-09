@@ -10,11 +10,11 @@ departure time (h = 0…48) so the slider never waits on the network.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from . import geo
 from .risk import Conditions, assess
-from .weather import forecast_window, resolve_series, snap
+from .weather import MAX_FORECAST_DAYS, forecast_window, resolve_series, snap
 
 TARGET_CELLS = 220  # weather points per heatmap (keeps us well inside API rate limits)
 MAX_DIM = 90
@@ -105,9 +105,19 @@ def build_heatmap(
     load_lb: float,
     hours: int = 48,
     client_weather: dict | None = None,
+    offset_hours: int = 0,
 ) -> dict:
+    """Hourly grid for [departure + offset, departure + offset + hours].
+
+    The slider always spans 48 h (as the brief asks); trips longer than that are
+    viewed through consecutive windows (offset 0, 48, 96 … h after departure).
+    """
+    window_start = departure + timedelta(hours=offset_hours)
+    # Never ask past the forecast horizon: the last window may be shorter.
+    horizon_h = (datetime.now(timezone.utc) + timedelta(days=MAX_FORECAST_DAYS) - window_start).total_seconds() / 3600
+    hours = max(1, min(hours, int(horizon_h)))
     grid = build_grid(corridors)
-    start, length = forecast_window(departure, hours + 1)
+    start, length = forecast_window(window_start, hours + 1)
     series = resolve_series(grid["centers"], start, length, client_weather)
     n = len(grid["centers"])
     wind = [None] * ((hours + 1) * n)
@@ -119,7 +129,7 @@ def build_heatmap(
         if s is None:
             continue
         for h in range(hours + 1):
-            c: Conditions | None = s.at(departure + timedelta(hours=h))
+            c: Conditions | None = s.at(window_start + timedelta(hours=h))
             if c is None:
                 continue
             idx = h * n + k
@@ -133,7 +143,8 @@ def build_heatmap(
         "bounds": [[round(v, 5) for v in b] for b in grid["bounds"]],
         "cells": grid["cells"],
         "hours": hours,
-        "start": departure.isoformat(),
+        "offset_hours": offset_hours,
+        "start": window_start.isoformat(),
         "corridor_width_mi": grid["corridor_width_mi"],
         "fields": {"risk": risk, "wind": wind, "rain": rain, "snow": snow},
     }

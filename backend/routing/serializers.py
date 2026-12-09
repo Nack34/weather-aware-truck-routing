@@ -34,4 +34,5 @@ class HeatmapRequestSerializer(serializers.Serializer):
     departure = serializers.DateTimeField()
     load_lb = serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB)
     hours = serializers.IntegerField(min_value=1, max_value=48, default=48)
+    offset_hours = serializers.IntegerField(min_value=0, max_value=24 * 15, default=0)
     weather = serializers.JSONField(required=False)

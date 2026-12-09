@@ -71,7 +71,14 @@ def heatmap(request):
     data = ser.validated_data
     corridors = [[(p[0], p[1]) for p in line] for line in data["corridor"]]
     try:
-        result = build_heatmap(corridors, data["departure"], data["load_lb"], data["hours"], data.get("weather"))
+        result = build_heatmap(
+            corridors,
+            data["departure"],
+            data["load_lb"],
+            data["hours"],
+            data.get("weather"),
+            offset_hours=data["offset_hours"],
+        )
     except WeatherNeeded as exc:
         return _weather_needed(exc)
     except ProviderError as exc:
