@@ -1,5 +1,7 @@
 import logging
 
+from django.conf import settings
+from django.http import FileResponse, HttpResponse
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -65,3 +67,14 @@ def heatmap(request):
         return _provider_error(exc)
     return Response(result)
 
+
+def spa_index(request):
+    """Serve the React app for client-side routes (production build only)."""
+    index = settings.FRONTEND_DIST / "index.html"
+    if index.exists():
+        return FileResponse(open(index, "rb"), content_type="text/html")
+    return HttpResponse(
+        "Frontend not built. Run `npm run build` in frontend/ or use the Vite dev server on :5173.",
+        content_type="text/plain",
+        status=404,
+    )
