@@ -221,7 +221,7 @@ function MapViewImpl(props: Props) {
           const text = s.kind === "rest" ? "10h rest" : "30m break";
           ly.stops.addLayer(
             L.marker([s.lat, s.lon], {
-              icon: L.divIcon({ className: "", html: `<div class="stop-badge stop-${s.kind}">${s.kind === "rest" ? "⏾" : "☕"}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
+              icon: L.divIcon({ className: "", html: `<div class="stop-badge stop-${s.kind}">${s.kind === "rest" ? "🛏" : "☕"}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
               zIndexOffset: 950,
             }).bindTooltip(`<b>HOS ${text}</b><br/>Mile ${Math.round(s.mile)} · starts ${fmtDayTime(s.eta)}`, { direction: "top", offset: [0, -10] }),
           );
