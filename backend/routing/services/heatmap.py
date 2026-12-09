@@ -14,14 +14,14 @@ from datetime import datetime, timedelta
 
 from . import geo
 from .risk import Conditions, assess
-from .weather import forecast_window, get_series, snap
+from .weather import forecast_window, resolve_series, snap
 
 TARGET_CELLS = 220  # weather points per heatmap (keeps us well inside API rate limits)
 MAX_DIM = 90
 
 
 def corridor_width_m(route_len_m: float) -> float:
-    return min(max(0.10 * route_len_m, 30 * geo.METERS_PER_MILE), 80 * geo.METERS_PER_MILE)
+    return min(max(0.06 * route_len_m, 25 * geo.METERS_PER_MILE), 60 * geo.METERS_PER_MILE)
 
 
 def _local_xy(p, lat0):
@@ -99,10 +99,16 @@ def build_grid(corridors: list[list[geo.LatLon]]) -> dict:
     }
 
 
-def build_heatmap(corridors: list[list[geo.LatLon]], departure: datetime, load_lb: float, hours: int = 48) -> dict:
+def build_heatmap(
+    corridors: list[list[geo.LatLon]],
+    departure: datetime,
+    load_lb: float,
+    hours: int = 48,
+    client_weather: dict | None = None,
+) -> dict:
     grid = build_grid(corridors)
     start, length = forecast_window(departure, hours + 1)
-    series = get_series(grid["centers"], start, length)
+    series = resolve_series(grid["centers"], start, length, client_weather)
     n = len(grid["centers"])
     wind = [None] * ((hours + 1) * n)
     rain = [None] * ((hours + 1) * n)

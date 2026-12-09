@@ -18,11 +18,12 @@ _local = threading.local()
 class ProviderError(Exception):
     """A third-party API failed or returned something unusable."""
 
-    def __init__(self, provider: str, message: str, status: int = 502):
+    def __init__(self, provider: str, message: str, status: int = 502, rate_limited: bool = False):
         super().__init__(f"{provider}: {message}")
         self.provider = provider
         self.message = message
         self.status = status
+        self.rate_limited = rate_limited
 
 
 def cfg(key: str):
@@ -39,7 +40,7 @@ def session() -> requests.Session:
         retry = Retry(
             total=1,
             backoff_factor=0.3,
-            status_forcelist=(429, 500, 502, 503, 504),
+            status_forcelist=(500, 502, 503, 504),  # 429 is handled by the caller
             allowed_methods=frozenset({"GET", "POST"}),
             respect_retry_after_header=False,
         )
@@ -73,7 +74,7 @@ def _request(provider: str, method: str, url: str, **kwargs):
         detail = resp.text[:300]
         log.warning("%s HTTP %s: %s", provider, resp.status_code, detail)
         if resp.status_code == 429:
-            raise ProviderError(provider, "rate limit reached, please try again in a minute", status=503)
+            raise ProviderError(provider, "rate limit reached, please try again later", status=503, rate_limited=True)
         raise ProviderError(provider, f"HTTP {resp.status_code}: {detail}", status=502)
     try:
         return resp.json()

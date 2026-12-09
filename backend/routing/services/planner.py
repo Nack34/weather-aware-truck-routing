@@ -10,7 +10,7 @@ from . import geo, timeline
 from .analysis import INTERVALS_MI, criteria_values, evaluate_checkpoints, plan_checkpoints, recommend, summarize
 from .http import cfg
 from .routing import Route, find_routes
-from .weather import MAX_FORECAST_DAYS, forecast_window, get_series, validate_window
+from .weather import MAX_FORECAST_DAYS, forecast_window, resolve_series, validate_window
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +53,14 @@ def _route_payload(rid: str, route: Route, departure: datetime, hos: bool) -> di
     }
 
 
-def plan_trip(origin: geo.LatLon, destination: geo.LatLon, departure: datetime, load_lb: float, hos: bool = True) -> dict:
+def plan_trip(
+    origin: geo.LatLon,
+    destination: geo.LatLon,
+    departure: datetime,
+    load_lb: float,
+    hos: bool = True,
+    client_weather: dict | None = None,
+) -> dict:
     t0 = time.perf_counter()
     departure = departure.astimezone(timezone.utc)
     routes = find_routes(origin, destination, load_lb)
@@ -68,7 +75,7 @@ def plan_trip(origin: geo.LatLon, destination: geo.LatLon, departure: datetime, 
     ids = ROUTE_IDS[: len(routes)]
     plans = {(rid, iv): plan_checkpoints(r, iv, hos) for rid, r in zip(ids, routes) for iv in INTERVALS_MI}
     points = [(cp.lat, cp.lon) for cps in plans.values() for cp in cps]
-    series = get_series(points, start, length)
+    series = resolve_series(points, start, length, client_weather)
     t_weather = time.perf_counter()
 
     analyses = {}
@@ -99,7 +106,7 @@ def plan_trip(origin: geo.LatLon, destination: geo.LatLon, departure: datetime, 
         "corridor": [
             [[round(p[0], 4), round(p[1], 4)] for p in geo.resample(r.coords, r.cum_m, CORRIDOR_STEP_M)] for r in routes
         ],
-        "forecast_source": "Open-Meteo",
+        "forecast_source": "Open-Meteo" + (" (fetched by the browser)" if client_weather is not None else ""),
         "timings_ms": {
             "routing": round((t_routes - t0) * 1000),
             "weather": round((t_weather - t_routes) * 1000),

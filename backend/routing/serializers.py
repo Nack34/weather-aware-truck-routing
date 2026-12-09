@@ -15,6 +15,7 @@ class PlanRequestSerializer(serializers.Serializer):
     departure = serializers.DateTimeField(help_text="ISO 8601 with offset, e.g. 2026-12-08T14:00:00Z")
     load_lb = serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB)
     hos = serializers.BooleanField(default=True, help_text="Include Hours-of-Service breaks in ETAs")
+    weather = serializers.JSONField(required=False, help_text="Forecasts fetched by the client (see 202 response)")
 
     def validate(self, attrs):
         o, d = attrs["origin"], attrs["destination"]
@@ -33,3 +34,4 @@ class HeatmapRequestSerializer(serializers.Serializer):
     departure = serializers.DateTimeField()
     load_lb = serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB)
     hours = serializers.IntegerField(min_value=1, max_value=48, default=48)
+    weather = serializers.JSONField(required=False)

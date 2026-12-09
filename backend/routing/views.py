@@ -11,12 +11,18 @@ from .services.geocoding import search_places
 from .services.heatmap import build_heatmap
 from .services.http import ProviderError
 from .services.planner import plan_trip
+from .services.weather import WeatherNeeded
 
 log = logging.getLogger(__name__)
 
 
 def _provider_error(exc: ProviderError) -> Response:
     return Response({"error": exc.message, "provider": exc.provider}, status=exc.status)
+
+
+def _weather_needed(exc: WeatherNeeded) -> Response:
+    """202: the server's forecast quota is exhausted; the client fetches the forecast and retries."""
+    return Response({"weather_request": exc.as_request()}, status=status.HTTP_202_ACCEPTED)
 
 
 @api_view(["GET"])
@@ -48,7 +54,10 @@ def plan(request):
             data["departure"],
             data["load_lb"],
             hos=data["hos"],
+            client_weather=data.get("weather"),
         )
+    except WeatherNeeded as exc:
+        return _weather_needed(exc)
     except ProviderError as exc:
         return _provider_error(exc)
     return Response(result)
@@ -62,7 +71,9 @@ def heatmap(request):
     data = ser.validated_data
     corridors = [[(p[0], p[1]) for p in line] for line in data["corridor"]]
     try:
-        result = build_heatmap(corridors, data["departure"], data["load_lb"], data["hours"])
+        result = build_heatmap(corridors, data["departure"], data["load_lb"], data["hours"], data.get("weather"))
+    except WeatherNeeded as exc:
+        return _weather_needed(exc)
     except ProviderError as exc:
         return _provider_error(exc)
     return Response(result)

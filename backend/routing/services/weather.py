@@ -144,6 +144,80 @@ def _fetch_chunk(points: list[tuple[float, float]], start: datetime, length: int
     return [_parse(e, start, length) for e in entries]
 
 
+class WeatherNeeded(Exception):
+    """Open-Meteo refused the server (shared cloud IPs exhaust its free per-IP quota).
+
+    The view answers 202 with this request; the browser fetches the same forecast
+    with its own quota and re-sends the plan request with the data attached.
+    """
+
+    def __init__(self, points: list[tuple[float, float]], start: datetime, length: int):
+        super().__init__("weather data required from client")
+        self.points, self.start, self.length = points, start, length
+
+    def as_request(self) -> dict:
+        end = self.start + timedelta(hours=self.length - 1)
+        return {
+            "url": PUBLIC_URL,
+            "points": [[lat, lon] for lat, lon in self.points],
+            "hourly": list(HOURLY_VARS),
+            "params": {
+                "wind_speed_unit": "mph",
+                "precipitation_unit": "inch",
+                "timezone": "GMT",
+                "start_hour": self.start.strftime("%Y-%m-%dT%H:%M"),
+                "end_hour": end.strftime("%Y-%m-%dT%H:%M"),
+            },
+            "chunk": CHUNK,
+        }
+
+
+PUBLIC_URL = "https://api.open-meteo.com/v1/forecast"
+MAX_CLIENT_POINTS = 2000
+
+
+def series_from_client(payload: dict, start: datetime, length: int) -> dict[tuple[float, float], HourlySeries]:
+    """Parse forecasts the browser fetched from Open-Meteo (same variables and units)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("series"), list):
+        raise ProviderError("Open-Meteo", "malformed client weather payload", status=400)
+    items = payload["series"]
+    if len(items) > MAX_CLIENT_POINTS:
+        raise ProviderError("Open-Meteo", "too many weather points", status=400)
+    try:
+        first = datetime.fromisoformat(str(payload.get("start"))).replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ProviderError("Open-Meteo", "invalid weather start time", status=400) from exc
+    out: dict[tuple[float, float], HourlySeries] = {}
+    for item in items:
+        try:
+            lat, lon = float(item["lat"]), float(item["lon"])
+            hourly = {k: list(item[k]) for k in ("wind_speed_10m", "wind_gusts_10m", "rain", "showers", "snowfall")}
+            hourly["weather_code"] = list(item.get("weather_code") or [None] * len(hourly["rain"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProviderError("Open-Meteo", "malformed client weather entry", status=400) from exc
+        n = len(hourly["wind_speed_10m"])
+        if n == 0 or n > 24 * 17 or any(len(v) != n for v in hourly.values()):
+            raise ProviderError("Open-Meteo", "inconsistent client weather arrays", status=400)
+        for key, values in hourly.items():
+            if any(v is not None and not isinstance(v, (int, float)) for v in values):
+                raise ProviderError("Open-Meteo", f"non-numeric value in {key}", status=400)
+        hourly["time"] = [(first + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(n)]
+        out[snap(lat, lon)] = _parse({"hourly": hourly}, start, length)
+    return out
+
+
+def resolve_series(points, start: datetime, length: int, client_weather: dict | None = None):
+    """Server-side forecasts, or the client's when supplied; WeatherNeeded if the server is rate limited."""
+    if client_weather is not None:
+        return series_from_client(client_weather, start, length)
+    try:
+        return get_series(points, start, length)
+    except ProviderError as exc:
+        if exc.rate_limited:
+            raise WeatherNeeded(list(dict.fromkeys(snap(*p) for p in points)), start, length) from exc
+        raise
+
+
 def get_series(points: list[tuple[float, float]], start: datetime, length: int) -> dict[tuple[float, float], HourlySeries]:
     """Hourly series for each (snapped) point. Keys are the snapped coordinates."""
     snapped = list(dict.fromkeys(snap(*p) for p in points))
