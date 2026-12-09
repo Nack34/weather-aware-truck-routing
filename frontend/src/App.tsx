@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, planTrip } from "./api";
+import { ApiError, fetchHeatmap, planTrip } from "./api";
+import { HeatControls } from "./components/HeatControls";
 import { MapView } from "./components/MapView";
 import { PlanForm, type FormState } from "./components/PlanForm";
 import { CheckpointTable, IntervalPicker, Recommendation, RouteCards } from "./components/Results";
 import { fmtLb, nextHalfHour, shortLabel, toLocalInput } from "./lib/format";
+import type { TruckState } from "./lib/hos";
 import { LEVELS } from "./lib/risk";
-import type { PlanResponse } from "./types";
+import type { HeatField, HeatmapResponse, PlanResponse } from "./types";
 
 const DEFAULT_FORM: FormState = {
   origin: { label: "Dallas, Texas, United States", lat: 32.7767, lon: -96.797 },
@@ -24,6 +26,16 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ routeId: string; index: number } | null>(null);
 
+  const [heatmap, setHeatmap] = useState<HeatmapResponse | null>(null);
+  const [heatLoading, setHeatLoading] = useState(false);
+  const [heatError, setHeatError] = useState<string | null>(null);
+  const [heatOn, setHeatOn] = useState(true);
+  const [heatField, setHeatField] = useState<HeatField>("risk");
+  const [hour, setHour] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [truck, setTruck] = useState<{ state: TruckState; mile: number } | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+
   const ctrl = useRef<AbortController | null>(null);
 
   const analysis = plan ? plan.analyses[String(interval)] : null;
@@ -36,6 +48,9 @@ export default function App() {
     ctrl.current = c;
     setPlanLoading(true);
     setPlanError(null);
+    setPlaying(false);
+    setHeatmap(null);
+    setHeatError(null);
     try {
       const p = await planTrip(
         {
@@ -50,6 +65,16 @@ export default function App() {
       setPlan(p);
       setSelectedId(p.analyses[String(interval)].recommendation.route_id);
       setFocus(null);
+      setHour(0);
+      // The heatmap is fetched second so routes and the recommendation show immediately.
+      setHeatLoading(true);
+      try {
+        setHeatmap(await fetchHeatmap({ corridor: p.corridor, departure: p.departure, load_lb: p.load_lb }, c.signal));
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setHeatError((e as Error).message);
+      } finally {
+        if (!c.signal.aborted) setHeatLoading(false);
+      }
     } catch (e) {
       if ((e as Error).name === "AbortError") return;
       setPlanError(e instanceof ApiError ? e.message : "Something went wrong while planning the trip.");
@@ -68,6 +93,7 @@ export default function App() {
     setFocus(null);
   }, []);
   const onCheckpointClick = useCallback((routeId: string, index: number) => setFocus({ routeId, index }), []);
+  const onTruckState = useCallback((s: { state: TruckState; mile: number } | null) => setTruck(s), []);
 
   const tripTitle = useMemo(
     () => (plan && form.origin && form.destination ? `${shortLabel(form.origin.label)} → ${shortLabel(form.destination.label)}` : null),
@@ -157,7 +183,31 @@ export default function App() {
           onCheckpointClick={onCheckpointClick}
           origin={form.origin}
           destination={form.destination}
+          heatmap={heatmap}
+          heatOn={heatOn}
+          heatField={heatField}
+          hour={hour}
+          onTruckState={onTruckState}
+          onHover={setHover}
         />
+        {plan && (
+          <HeatControls
+            heatmap={heatmap}
+            loading={heatLoading}
+            error={heatError}
+            on={heatOn}
+            setOn={setHeatOn}
+            field={heatField}
+            setField={setHeatField}
+            hour={hour}
+            setHour={setHour}
+            playing={playing}
+            setPlaying={setPlaying}
+            truck={truck}
+            routeId={selectedId}
+            hover={hover}
+          />
+        )}
         {planLoading && (
           <div className="map-loading">
             <span className="spinner" /> Fetching routes and checkpoint forecasts…

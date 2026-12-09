@@ -3,8 +3,10 @@ import "leaflet/dist/leaflet.css";
 import { memo, useEffect, useMemo, useRef } from "react";
 import { fmtDayTime, fmtDuration, fmtMiles, fmtNum } from "../lib/format";
 import { cumulativeMiles, pointAt, sliceByMiles } from "../lib/geometry";
+import { driveAtClock, positionAtDrive, type TruckState } from "../lib/hos";
 import { levelColor, levelLabel } from "../lib/risk";
-import type { Checkpoint, IntervalAnalysis, Place, PlanResponse } from "../types";
+import { HeatLayer } from "../map/heatOverlay";
+import type { Checkpoint, HeatField, HeatmapResponse, IntervalAnalysis, Place, PlanResponse } from "../types";
 
 interface Props {
   plan: PlanResponse | null;
@@ -16,6 +18,12 @@ interface Props {
   onCheckpointClick: (routeId: string, index: number) => void;
   origin: Place | null;
   destination: Place | null;
+  heatmap: HeatmapResponse | null;
+  heatOn: boolean;
+  heatField: HeatField;
+  hour: number;
+  onTruckState: (s: { state: TruckState; mile: number } | null) => void;
+  onHover: (v: number | null) => void;
 }
 
 const US_CENTER: L.LatLngExpression = [38.5, -97];
@@ -42,7 +50,7 @@ function checkpointTooltip(routeId: string, cp: Checkpoint): string {
 function MapViewImpl(props: Props) {
   const {
     plan, analysis, selectedId, recommendedId, onSelectRoute, focusCheckpoint, onCheckpointClick,
-    origin, destination,
+    origin, destination, heatmap, heatOn, heatField, hour, onTruckState, onHover,
   } = props;
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
@@ -51,11 +59,15 @@ function MapViewImpl(props: Props) {
     checkpoints: L.LayerGroup;
     stops: L.LayerGroup;
     endpoints: L.LayerGroup;
+    truck: L.Marker | null;
+    heat: HeatLayer | null;
     cpMarkers: Map<string, L.CircleMarker>;
     renderer: L.Canvas;
   } | null>(null);
-  const callbacks = useRef({ onSelectRoute, onCheckpointClick });
-  callbacks.current = { onSelectRoute, onCheckpointClick };
+  const callbacks = useRef({ onSelectRoute, onCheckpointClick, onHover });
+  callbacks.current = { onSelectRoute, onCheckpointClick, onHover };
+  const heatState = useRef({ heatField, hour, on: heatOn });
+  heatState.current = { heatField, hour, on: heatOn };
 
   // --- one-time map setup
   useEffect(() => {
@@ -69,15 +81,25 @@ function MapViewImpl(props: Props) {
       subdomains: "abcd",
       maxZoom: 19,
     }).addTo(m);
+    m.createPane("heat").style.zIndex = "350";
+    m.getPane("heat")!.style.pointerEvents = "none";
     const renderer = L.canvas({ padding: 0.3, tolerance: 4 });
     layers.current = {
       routes: L.layerGroup().addTo(m),
       checkpoints: L.layerGroup().addTo(m),
       stops: L.layerGroup().addTo(m),
       endpoints: L.layerGroup().addTo(m),
+      truck: null,
+      heat: null,
       cpMarkers: new Map(),
       renderer,
     };
+    m.on("mousemove", (e: L.LeafletMouseEvent) => {
+      const s = heatState.current;
+      const heat = layers.current?.heat;
+      callbacks.current.onHover(heat && s.on ? heat.valueAt(s.heatField, s.hour, e.latlng.lat, e.latlng.lng) : null);
+    });
+    m.on("mouseout", () => callbacks.current.onHover(null));
     map.current = m;
     return () => {
       m.remove();
@@ -217,6 +239,72 @@ function MapViewImpl(props: Props) {
     if (!map.current.getBounds().pad(-0.15).contains(ll)) map.current.panTo(ll, { animate: true });
     m.openTooltip();
   }, [focusCheckpoint, analysis]);
+
+  // --- heatmap layer lifecycle
+  useEffect(() => {
+    const ly = layers.current;
+    const m = map.current;
+    if (!ly || !m) return;
+    if (ly.heat) {
+      m.removeLayer(ly.heat.overlay);
+      ly.heat = null;
+    }
+    if (!heatmap) return;
+    const heat = new HeatLayer(heatmap);
+    heat.overlay.options.pane = "heat";
+    ly.heat = heat;
+    heat.paint(heatState.current.heatField, heatState.current.hour);
+    if (heatState.current.on) heat.overlay.addTo(m);
+  }, [heatmap]);
+
+  useEffect(() => {
+    const ly = layers.current;
+    const m = map.current;
+    if (!ly?.heat || !m) return;
+    if (heatOn && !m.hasLayer(ly.heat.overlay)) ly.heat.overlay.addTo(m);
+    if (!heatOn && m.hasLayer(ly.heat.overlay)) m.removeLayer(ly.heat.overlay);
+  }, [heatOn, heatmap]);
+
+  useEffect(() => {
+    // Repaint is a few hundred pixel writes; schedule on the next frame so slider
+    // drags never block input handling.
+    const id = requestAnimationFrame(() => layers.current?.heat?.paint(heatField, hour));
+    return () => cancelAnimationFrame(id);
+  }, [heatField, hour, heatmap]);
+
+  // --- truck position at slider time on the selected route
+  useEffect(() => {
+    const ly = layers.current;
+    const m = map.current;
+    if (!ly || !m) return;
+    const route = plan?.routes.find((r) => r.id === selectedId);
+    if (!plan || !route || !heatmap) {
+      if (ly.truck) {
+        m.removeLayer(ly.truck);
+        ly.truck = null;
+      }
+      onTruckState(null);
+      return;
+    }
+    const clock = hour * 3600 + (new Date(heatmap.start).getTime() - new Date(plan.departure).getTime()) / 1000;
+    const { drive, state } = driveAtClock(clock, route.drive_s, plan.hos);
+    const pos = positionAtDrive(route.geometry, route.drive_at_vertex, drive);
+    const cum = cumByRoute[route.id];
+    // mile at this position (vertex-level precision is enough for the readout)
+    let idx = route.drive_at_vertex.findIndex((d) => d >= drive);
+    if (idx < 0) idx = cum.length - 1;
+    const icon = () =>
+      L.divIcon({ className: "", html: `<div class="truck truck-${state}">🚚</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+    if (!ly.truck) {
+      ly.truck = L.marker(pos, { icon: icon(), zIndexOffset: 2000, interactive: false }).addTo(m);
+    } else {
+      ly.truck.setLatLng(pos);
+      // Only rebuild the icon DOM when the state changes (not on every frame).
+      if ((ly.truck as L.Marker & { _state?: string })._state !== state) ly.truck.setIcon(icon());
+    }
+    (ly.truck as L.Marker & { _state?: string })._state = state;
+    onTruckState({ state, mile: cum[idx] ?? 0 });
+  }, [hour, selectedId, plan, heatmap, cumByRoute, onTruckState]);
 
   return <div ref={el} className="map" role="region" aria-label="Route map" />;
 }
