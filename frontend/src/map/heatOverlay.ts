@@ -29,6 +29,8 @@ export class HeatLayer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly image: ImageData;
+  private readonly edge: Float32Array; // alpha multiplier that feathers the corridor edge
+  private readonly cellIndex: Map<number, number>;
 
   constructor(private readonly data: HeatmapResponse) {
     this.canvas = document.createElement("canvas");
@@ -36,6 +38,22 @@ export class HeatLayer {
     this.canvas.height = data.ny;
     this.ctx = this.canvas.getContext("2d")!;
     this.image = this.ctx.createImageData(data.nx, data.ny);
+    this.cellIndex = new Map(data.cells.map((c, k) => [c, k]));
+    // Cells with neighbours outside the corridor are drawn fainter, so the field
+    // fades out instead of ending in a hard staircase.
+    this.edge = new Float32Array(data.cells.length);
+    data.cells.forEach((c, k) => {
+      const i = c % data.nx;
+      const j = (c - i) / data.nx;
+      let inside = 0;
+      for (let dj = -1; dj <= 1; dj++)
+        for (let di = -1; di <= 1; di++) {
+          const ii = i + di;
+          const jj = j + dj;
+          if (ii >= 0 && jj >= 0 && ii < data.nx && jj < data.ny && this.cellIndex.has(jj * data.nx + ii)) inside++;
+        }
+      this.edge[k] = 0.25 + 0.75 * ((inside - 1) / 8);
+    });
     const bounds = L.latLngBounds(data.bounds[0], data.bounds[1]);
     this.overlay = new CanvasOverlay(this.canvas, bounds, { opacity: 1, interactive: false, zIndex: 250 });
   }
@@ -61,7 +79,7 @@ export class HeatLayer {
       px[o] = r;
       px[o + 1] = g;
       px[o + 2] = bl;
-      px[o + 3] = alpha * 255;
+      px[o + 3] = alpha * this.edge[k] * 255;
     }
     this.ctx.putImageData(this.image, 0, 0);
   }
@@ -74,8 +92,8 @@ export class HeatLayer {
     const i = Math.floor(((lon - w) / (e - w)) * this.data.nx);
     const j = Math.floor(((merc(nN) - merc(lat)) / (merc(nN) - merc(s))) * this.data.ny);
     const cell = j * this.data.nx + i;
-    const k = this.data.cells.indexOf(cell);
-    if (k < 0) return null;
+    const k = this.cellIndex.get(cell);
+    if (k == null) return null;
     const v = this.data.fields[field][Math.round(hour) * this.data.cells.length + k];
     return v ?? null;
   }

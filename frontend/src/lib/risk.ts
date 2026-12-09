@@ -16,7 +16,7 @@ export const levelLabel = (k: LevelOrUnknown) => BY_KEY[k]?.label ?? k;
 
 /** RGBA stops used by every heatmap field: green → yellow → orange → red → purple. */
 const RAMP: [number, number, number, number][] = [
-  [47, 158, 98, 0.16],
+  [47, 158, 98, 0.1],
   [230, 180, 0, 0.5],
   [240, 120, 15, 0.6],
   [220, 53, 69, 0.68],
