@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, planTrip } from "./api";
+import { MapView } from "./components/MapView";
 import { PlanForm, type FormState } from "./components/PlanForm";
 import { CheckpointTable, IntervalPicker, Recommendation, RouteCards } from "./components/Results";
 import { fmtLb, nextHalfHour, shortLabel, toLocalInput } from "./lib/format";
@@ -66,6 +67,7 @@ export default function App() {
     setSelectedId(id);
     setFocus(null);
   }, []);
+  const onCheckpointClick = useCallback((routeId: string, index: number) => setFocus({ routeId, index }), []);
 
   const tripTitle = useMemo(
     () => (plan && form.origin && form.destination ? `${shortLabel(form.origin.label)} → ${shortLabel(form.destination.label)}` : null),
@@ -145,7 +147,17 @@ export default function App() {
       </aside>
 
       <main className="map-area">
-        <div className="map" />
+        <MapView
+          plan={plan}
+          analysis={analysis}
+          selectedId={selectedId}
+          recommendedId={recommendedId}
+          onSelectRoute={selectRoute}
+          focusCheckpoint={focus}
+          onCheckpointClick={onCheckpointClick}
+          origin={form.origin}
+          destination={form.destination}
+        />
         {planLoading && (
           <div className="map-loading">
             <span className="spinner" /> Fetching routes and checkpoint forecasts…
