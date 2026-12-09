@@ -2,7 +2,7 @@
 
 A React + Django web app that helps a truck driver pick the **safest route** between two places, given a departure time and a load weight. It generates three route options, forecasts the weather at the moment the truck will actually reach each checkpoint, rates every checkpoint with the assessment's risk and load rules, and recommends the best route.
 
-**Live app:** _add your deployment URL here_ · **Walkthrough:** _add your Loom link here_
+**Live app:** https://weather-aware-truck-routing-bn6y.onrender.com (free tier: the first visit after ~15 min idle takes ~50 s to wake up) · **Walkthrough:** _add your Loom link here_
 
 ---
 
