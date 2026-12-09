@@ -100,13 +100,17 @@ TRUCK_ROUTING = {
     # key is configured, otherwise the public OSRM car router with a truck speed cap.
     "ORS_API_KEY": os.environ.get("ORS_API_KEY", ""),
     "ORS_URL": os.environ.get("ORS_URL", "https://api.openrouteservice.org"),
-    "OSRM_URL": os.environ.get("OSRM_URL", "https://router.project-osrm.org"),
+    # Tried in order; the first that answers is remembered for later requests.
+    "OSRM_URLS": env_list(
+        "OSRM_URLS", "https://router.project-osrm.org,https://routing.openstreetmap.de/routed-car"
+    ),
     "OPEN_METEO_URL": os.environ.get("OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast"),
     "OPEN_METEO_API_KEY": os.environ.get("OPEN_METEO_API_KEY", ""),
     "PHOTON_URL": os.environ.get("PHOTON_URL", "https://photon.komoot.io/api/"),
     "NOMINATIM_URL": os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search"),
     "USER_AGENT": os.environ.get("HTTP_USER_AGENT", "weather-aware-truck-routing/1.0 (assessment demo)"),
-    "HTTP_TIMEOUT_S": float(os.environ.get("HTTP_TIMEOUT_S", "20")),
+    "HTTP_CONNECT_TIMEOUT_S": float(os.environ.get("HTTP_CONNECT_TIMEOUT_S", "5")),
+    "HTTP_TIMEOUT_S": float(os.environ.get("HTTP_TIMEOUT_S", "15")),
     # Trucks rarely exceed this; applied to car-profile durations (OSRM).
     "TRUCK_SPEED_CAP_MPH": float(os.environ.get("TRUCK_SPEED_CAP_MPH", "65")),
     "WEATHER_CACHE_TTL_S": int(os.environ.get("WEATHER_CACHE_TTL_S", "1800")),

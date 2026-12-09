@@ -216,6 +216,7 @@ h1, h2, h3 { margin: 0; }
 }
 
 .heat-canvas { image-rendering: auto; }
+.basemap { filter: grayscale(0.9) brightness(1.06) contrast(0.9); }
 .pin {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 12px;
   border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);

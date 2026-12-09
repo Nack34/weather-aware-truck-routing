@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 import requests
 from django.conf import settings
@@ -33,12 +34,14 @@ def session() -> requests.Session:
     s = getattr(_local, "session", None)
     if s is None:
         s = requests.Session()
+        # One quick retry only, and never sleep on Retry-After: a rate-limited
+        # provider must fail fast with a clear message instead of hanging the request.
         retry = Retry(
-            total=2,
-            backoff_factor=0.4,
+            total=1,
+            backoff_factor=0.3,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=frozenset({"GET", "POST"}),
-            respect_retry_after_header=True,
+            respect_retry_after_header=False,
         )
         adapter = HTTPAdapter(max_retries=retry, pool_connections=8, pool_maxsize=16)
         s.mount("https://", adapter)
@@ -57,15 +60,20 @@ def post_json(provider: str, url: str, **kwargs) -> dict | list:
 
 
 def _request(provider: str, method: str, url: str, **kwargs):
-    kwargs.setdefault("timeout", cfg("HTTP_TIMEOUT_S"))
+    # (connect, read) timeouts; DNS + connect must be quick, reads may take longer.
+    kwargs.setdefault("timeout", (cfg("HTTP_CONNECT_TIMEOUT_S"), cfg("HTTP_TIMEOUT_S")))
+    started = time.perf_counter()
     try:
         resp = session().request(method, url, **kwargs)
     except requests.RequestException as exc:
-        log.warning("%s request failed: %s", provider, exc)
-        raise ProviderError(provider, "service unreachable, please retry") from exc
+        log.warning("%s request failed after %.1fs: %s", provider, time.perf_counter() - started, exc)
+        raise ProviderError(provider, "service unreachable or too slow, please retry") from exc
+    log.info("%s %s %s in %.2fs", provider, method, resp.status_code, time.perf_counter() - started)
     if resp.status_code >= 400:
         detail = resp.text[:300]
         log.warning("%s HTTP %s: %s", provider, resp.status_code, detail)
+        if resp.status_code == 429:
+            raise ProviderError(provider, "rate limit reached, please try again in a minute", status=503)
         raise ProviderError(provider, f"HTTP {resp.status_code}: {detail}", status=502)
     try:
         return resp.json()

@@ -78,6 +78,25 @@ def _build_route(coords: list[geo.LatLon], seg_durations: list[float] | None, to
 
 
 # --------------------------------------------------------------------------- OSRM
+_osrm_preferred: list[str] = []  # host that answered last, tried first
+
+
+def _osrm_get(path: str, params: dict) -> dict:
+    """GET from the first OSRM server that answers (public servers can rate-limit or block)."""
+    hosts = list(dict.fromkeys(_osrm_preferred + list(cfg("OSRM_URLS"))))
+    last: ProviderError | None = None
+    for host in hosts:
+        try:
+            data = get_json("OSRM", f"{host.rstrip('/')}/route/v1/driving/{path}", params=params)
+        except ProviderError as exc:
+            last = exc
+            continue
+        if host not in _osrm_preferred[:1]:
+            _osrm_preferred[:] = [host]
+        return data
+    raise last or ProviderError("OSRM", "no routing server configured")
+
+
 def _osrm(points: list[geo.LatLon], alternatives: int) -> list[Route]:
     path = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in points)
     params = {
@@ -88,7 +107,7 @@ def _osrm(points: list[geo.LatLon], alternatives: int) -> list[Route]:
     }
     if alternatives and len(points) == 2:
         params["alternatives"] = str(alternatives)
-    data = get_json("OSRM", f"{cfg('OSRM_URL').rstrip('/')}/route/v1/driving/{path}", params=params)
+    data = _osrm_get(path, params)
     if data.get("code") != "Ok" or not data.get("routes"):
         raise ProviderError("OSRM", data.get("message") or data.get("code") or "no route found", status=422)
     routes = []

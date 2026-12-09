@@ -75,11 +75,12 @@ function MapViewImpl(props: Props) {
     const m = L.map(el.current, { zoomControl: false, preferCanvas: true, worldCopyJump: true }).setView(US_CENTER, 5);
     L.control.zoom({ position: "bottomright" }).addTo(m);
     L.control.scale({ position: "bottomleft", imperial: true, metric: false }).addTo(m);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+    // OpenStreetMap standard tiles (no API key), desaturated in CSS so the risk colours stand out.
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a> · Weather <a href="https://open-meteo.com/">Open-Meteo</a>',
-      subdomains: "abcd",
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Weather <a href="https://open-meteo.com/">Open-Meteo</a>',
       maxZoom: 19,
+      className: "basemap",
     }).addTo(m);
     m.createPane("heat").style.zIndex = "350";
     m.getPane("heat")!.style.pointerEvents = "none";

@@ -128,7 +128,7 @@ The repo includes a `render.yaml` blueprint: on [Render](https://render.com) cho
 
 ## Assumptions and limitations
 
-* **Free APIs.** The public OSRM server and Open-Meteo's free tier are rate-limited (Open-Meteo counts each location: about 600 per minute, 10,000 per day). A long trip uses roughly 250–500 points (10-mile checkpoints for three routes plus the heatmap). Responses are cached for 30 minutes per snapped location (0.05°), so repeat plans are cheap. For production use, set `OPEN_METEO_API_KEY`, and `ORS_API_KEY` or a self-hosted OSRM (`OSRM_URL`).
+* **Free APIs.** The public OSRM server and Open-Meteo's free tier are rate-limited (Open-Meteo counts each location: about 600 per minute, 10,000 per day). A long trip uses roughly 250–500 points (10-mile checkpoints for three routes plus the heatmap). Responses are cached for 30 minutes per snapped location (0.05°), so repeat plans are cheap. For production use, set `OPEN_METEO_API_KEY`, and `ORS_API_KEY` or a self-hosted OSRM (`OSRM_URLS`, tried in order; defaults to the public OSRM demo server with `routing.openstreetmap.de` as fallback). Provider calls use short timeouts (5 s connect, 15 s read) and never wait on `Retry-After`, so a rate-limited provider produces a clear error instead of a hung request.
 * OSRM is a car router. The speed cap approximates truck ETAs but doesn't model truck restrictions (bridge heights, hazmat). The ORS HGV profile does.
 * HOS is simplified: the driver starts with fresh hours, and there's no 70-hour/8-day cycle.
 * Forecasts reach about 15 days ahead, so departures beyond that are rejected with a clear message.
