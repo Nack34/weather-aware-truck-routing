@@ -43,7 +43,11 @@ h1, h2, h3 { margin: 0; }
 .map-area { position: relative; min-width: 0; }
 .map { position: absolute; inset: 0; background: #e8ecf1; }
 
-
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 70vh; height: auto; }
+  .sidebar { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .map-area { height: 70vh; }
+}
 
 /* ---------- brand ---------- */
 .brand { display: flex; gap: 12px; align-items: center; }
@@ -111,6 +115,13 @@ h1, h2, h3 { margin: 0; }
 }
 .spinner.small { width: 12px; height: 12px; border-color: rgba(0, 0, 0, 0.12); border-top-color: var(--accent); }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- intro ---------- */
+.intro { background: var(--bg); border-radius: var(--radius); padding: 14px 16px; }
+.intro h2 { font-size: 14px; margin-bottom: 6px; }
+.intro ol { margin: 0; padding-left: 18px; color: var(--ink-2); display: grid; gap: 4px; }
+.intro-legend { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--ink-2); }
+.intro-legend i, .card-hazards i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 
 /* ---------- results ---------- */
 .results { display: flex; flex-direction: column; gap: 12px; }
@@ -235,4 +246,11 @@ h1, h2, h3 { margin: 0; }
 .truck-rest, .truck-break { border-color: var(--warn); }
 .truck-not_departed, .truck-arrived { opacity: 0.6; }
 
+.cp-tooltip { padding: 8px 10px; border-radius: 8px; }
+.tt { display: flex; flex-direction: column; gap: 4px; min-width: 170px; }
+.tt-title { font-weight: 700; }
+.tt-muted { color: var(--muted); font-size: 11.5px; }
+.tt-grid { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; font-size: 12px; }
+.tt-level { color: #fff; font-weight: 700; padding: 1px 7px; border-radius: 999px; font-size: 11px; }
+.tt-note { font-size: 11.5px; color: var(--purple); font-weight: 600; max-width: 230px; white-space: normal; }
 .leaflet-container { font-family: inherit; }
