@@ -134,3 +134,4 @@ The repo includes a `render.yaml` blueprint: on [Render](https://render.com) cho
 * HOS is simplified: the driver starts with fresh hours, and there's no 70-hour/8-day cycle.
 * Forecasts reach about 15 days ahead, so departures beyond that are rejected with a clear message.
 * Times are shown in the browser's time zone.
+* Basemap: Esri's light-gray canvas tiles (no key). OpenStreetMap's and CARTO's free tile servers refuse hosted apps without a key.

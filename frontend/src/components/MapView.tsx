@@ -75,13 +75,13 @@ function MapViewImpl(props: Props) {
     const m = L.map(el.current, { zoomControl: false, preferCanvas: true, worldCopyJump: true }).setView(US_CENTER, 5);
     L.control.zoom({ position: "bottomright" }).addTo(m);
     L.control.scale({ position: "bottomleft", imperial: true, metric: false }).addTo(m);
-    // OpenStreetMap standard tiles (no API key), desaturated in CSS so the risk colours stand out.
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Weather <a href="https://open-meteo.com/">Open-Meteo</a>',
-      maxZoom: 19,
-      className: "basemap",
-    }).addTo(m);
+    // Esri light-gray canvas (no API key; OSM's and CARTO's free tiles refuse hosted apps).
+    // A neutral base keeps the risk colours readable; labels come from a separate layer.
+    const esri = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
+    const attribution =
+      'Tiles &copy; <a href="https://www.esri.com/">Esri</a> — Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Weather <a href="https://open-meteo.com/">Open-Meteo</a>';
+    L.tileLayer(`${esri}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { attribution, maxZoom: 16 }).addTo(m);
+    L.tileLayer(`${esri}/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16 }).addTo(m);
     m.createPane("heat").style.zIndex = "350";
     m.getPane("heat")!.style.pointerEvents = "none";
     const renderer = L.canvas({ padding: 0.3, tolerance: 4 });
