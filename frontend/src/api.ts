@@ -79,6 +79,16 @@ async function fetchMeteoChunk(url: string, signal: AbortSignal | undefined, onW
       throw new ApiError("Couldn't reach the weather service (Open-Meteo). Check your connection and try again.");
     }
     if (res.ok) return res.json();
+    if (res.status === 429) {
+      // Open-Meteo says which limit was hit: per-minute / concurrency limits clear in
+      // seconds (retry), hourly / daily ones don't (stop and say so).
+      const reason = String((await res.json().catch(() => ({})))?.reason ?? "");
+      if (/hourly|daily/i.test(reason)) {
+        throw new ApiError(
+          `The free weather service (Open-Meteo) limit for your network has been reached (${reason.replace(/\.\s*$/, "")}). Please try again later.`,
+        );
+      }
+    }
     if (res.status === 429 && attempt < RETRY_DELAYS_S.length) {
       onWait(RETRY_DELAYS_S[attempt]);
       await sleep(RETRY_DELAYS_S[attempt] * 1000, signal);
